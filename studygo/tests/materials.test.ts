@@ -58,7 +58,7 @@ function useMockClient(options: {
     functions: {
       invoke: async () => ({ data: null, error: null }),
     },
-  })) as typeof SupabaseMaterials.createClient;
+  })) as unknown as typeof SupabaseMaterials.createClient;
 }
 
 afterEach(() => {
