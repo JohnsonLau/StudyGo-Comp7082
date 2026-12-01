@@ -406,3 +406,7 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # The handler validates the user JWT with auth.getUser before reading any file.
 # This supports projects using the newer JWT signing keys.
 verify_jwt = false
+
+[functions.grade-mock-quiz]
+# The handler validates the JWT with auth.getUser and checks quiz ownership.
+verify_jwt = false
