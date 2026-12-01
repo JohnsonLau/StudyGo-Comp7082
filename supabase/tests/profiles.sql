@@ -36,10 +36,17 @@ begin
   end if;
 end $$;
 
+set local role service_role;
+insert into public.files (user_id, file_name, storage_path, mime_type, size_bytes)
+  values (current_setting('test.profile_user_id')::uuid, 'test.pdf', current_setting('test.profile_user_id') || '/test.pdf', 'application/pdf', 5);
+reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', current_setting('test.profile_user_id'), true);
-insert into public.files (user_id, file_name, storage_path, mime_type, size_bytes)
-values (current_setting('test.profile_user_id')::uuid, 'test.pdf', current_setting('test.profile_user_id') || '/test.pdf', 'application/pdf', 5);
+do $$ begin
+  if not exists (select 1 from public.files where user_id = auth.uid() and file_name = 'test.pdf') then
+    raise exception 'The new account could not read its uploaded file';
+  end if;
+end $$;
 reset role;
 select 'Profile signup, backfill, and file ownership checks passed' as result;
 rollback;

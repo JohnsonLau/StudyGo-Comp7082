@@ -410,3 +410,7 @@ verify_jwt = false
 [functions.grade-mock-quiz]
 # The handler validates the JWT with auth.getUser and checks quiz ownership.
 verify_jwt = false
+
+[functions.upload-study-material]
+# The handler validates the JWT with auth.getUser before saving the upload.
+verify_jwt = false

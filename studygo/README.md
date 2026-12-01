@@ -119,5 +119,18 @@ The Google OAuth callback exchanges the authorization code for a session and
 returns signed-in users to `/home`. The workspace, study-materials, mock-quiz, and quiz-results routes
 require a valid Supabase session when Supabase is configured.
 
-The study-materials page previews file selection in the browser; files are not
-uploaded or persisted until storage is configured.
+## Study material uploads
+
+StudyGo checks the contents of each upload against the signed-in user's library.
+Identical files are rejected even when renamed or assigned to a different course.
+Deleting a material lets the user upload it again.
+
+Deploy `upload-study-material` and apply the upload deduplication migration in
+the same rollout as the updated app. The function uses Supabase's built-in
+`SUPABASE_SERVICE_ROLE_KEY`. The migration enables the per-user uniqueness
+constraint and routes uploads through the function.
+
+```bash
+supabase functions deploy upload-study-material
+supabase db push --linked
+```
