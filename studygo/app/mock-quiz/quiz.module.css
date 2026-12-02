@@ -22,7 +22,7 @@
 .primary:hover { background: #5543c3; }
 .secondary { border-color: var(--quiz-border); background: var(--quiz-bg); color: var(--quiz-ink); }
 .root button:disabled { opacity: .45; cursor: not-allowed; }
-.root :is(button, select, input, a):focus-visible, .root label:has(input:focus-visible) { outline: 3px solid var(--quiz-accent); outline-offset: 4px; }
+.root :is(button, select, input, textarea, a):focus-visible, .root label:has(input:focus-visible) { outline: 3px solid var(--quiz-accent); outline-offset: 4px; }
 .card h2:focus { outline: none; }
 .aside { padding: 20px 5px; }
 .aside h2 { margin: 0 0 28px; font-size: 26px; line-height: 1.4; letter-spacing: -.7px; }
@@ -41,6 +41,13 @@
 .options legend { margin-bottom: 14px; }
 .options label { display: flex; align-items: center; gap: 12px; padding: 16px; border: 1px solid var(--quiz-border); border-radius: 9px; cursor: pointer; line-height: 1.5; }
 .options label:hover, .options .selected { border-color: var(--quiz-accent); background: var(--quiz-soft); }
+.shortAnswer { margin: 24px 0; }
+.shortAnswer textarea { box-sizing: border-box; display: block; width: 100%; padding: 14px; border: 1px solid var(--quiz-border); border-radius: 9px; background: var(--quiz-bg); color: var(--quiz-ink); font: inherit; line-height: 1.6; resize: vertical; }
+.shortAnswer textarea::placeholder { color: var(--quiz-muted); }
+.shortAnswer textarea[aria-invalid="true"] { border-color: #c96b6b; }
+.shortAnswer textarea:disabled { opacity: .65; }
+.writtenAnswer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review .feedback { padding: 12px 14px; border-radius: 8px; background: var(--quiz-soft); overflow-wrap: anywhere; }
 .letter { color: var(--quiz-accent); font-size: 13px; font-weight: 700; }
 .questionNav { display: flex; gap: 9px; flex-wrap: wrap; margin: 24px 0; }
 .questionNav button { width: 44px; height: 44px; border: 1px solid var(--quiz-border); border-radius: 8px; background: var(--quiz-bg); color: var(--quiz-ink); cursor: pointer; }

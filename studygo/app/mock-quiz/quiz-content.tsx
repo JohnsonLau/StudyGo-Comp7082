@@ -3,9 +3,15 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { WorkspaceIcon } from "../components/workspace-icon";
-import type { SavedQuiz } from "./quiz-data";
+import { getQuizFormat, isAnswerCorrect, isAnswered, maxAnswerLength, type QuizAnswer, type QuizFormat, type SavedQuiz } from "./quiz-data";
 import { createQuiz, loadQuizLibrary, submitQuiz, type Course, type Note } from "./quiz-library";
 import styles from "./quiz.module.css";
+
+const formatLabels: Record<QuizFormat, string> = {
+  mixed: "Multiple choice + short answer",
+  multiple_choice: "Multiple choice",
+  short_answer: "Short answer",
+};
 
 export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boolean }) {
   const [courseId, setCourseId] = useState("all");
@@ -15,9 +21,10 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
   const [quizzes, setQuizzes] = useState<SavedQuiz[]>([]);
   const [quiz, setQuiz] = useState<SavedQuiz | null>(null);
   const [count, setCount] = useState(5);
+  const [format, setFormat] = useState<QuizFormat>("mixed");
   const [stage, setStage] = useState<"setup" | "quiz" | "results">("setup");
   const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [answers, setAnswers] = useState<Record<number, QuizAnswer>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -26,9 +33,12 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
   const pending = useRef(false);
   const questions = quiz?.questions ?? [];
   const total = questions.length;
-  const answered = Object.keys(answers).length;
+  const answered = questions.filter((item, i) => isAnswered(item, answers[i])).length;
+  const hasShortAnswers = questions.some(item => item.type === "short_answer");
   const score = quiz?.score ?? 0;
   const question = questions[index];
+  const currentAnswer = answers[index];
+  const answerLength = typeof currentAnswer === "string" ? Array.from(currentAnswer.trim()).length : 0;
   const visibleNotes = notes.filter(note => courseId === "all" || (courseId === "unassigned" ? note.course_id === null : note.course_id === courseId));
   const readyNotes = visibleNotes.filter(note => note.file_extractions?.status === "ready");
 
@@ -61,13 +71,13 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
     setStage(saved.completed_at ? "results" : "quiz");
   }
 
-  async function start(fileIds = selected, questionCount = count) {
+  async function start(fileIds = selected, questionCount = count, questionFormat = format) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError("");
     try {
-      const saved = await createQuiz(fileIds, questionCount);
+      const saved = await createQuiz(fileIds, questionCount, questionFormat);
       setQuizzes(current => [saved, ...current].slice(0, 30));
       openQuiz(saved);
     } catch (cause) {
@@ -84,7 +94,7 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
     setBusy(true);
     setError("");
     try {
-      const saved = await submitQuiz(quiz.id, questions.map((_, i) => answers[i]));
+      const saved = await submitQuiz(quiz.id, questions.map((_, i) => typeof answers[i] === "string" ? answers[i].trim() : answers[i]));
       setQuizzes(current => current.map(item => item.id === saved.id ? saved : item));
       openQuiz(saved);
     } catch (cause) {
@@ -135,18 +145,23 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
                     })}
                   </>}
                 </fieldset>
-                <p className={styles.hint}>You need at least four distinct key terms and definitions for answer choices, and at least as many terms as questions. Select up to 50 notes. Selections stay checked when you change the course filter.</p>
+                <label className={styles.label} htmlFor="quiz-format">Question types</label>
+                <select id="quiz-format" disabled={loading || busy} value={format} onChange={event => setFormat(event.target.value as QuizFormat)}>
+                  {Object.entries(formatLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <p className={styles.hint}>You need at least {format === "short_answer" ? count : Math.max(4, count)} distinct key terms and definitions. Select up to 50 notes. Selections stay checked when you change the course filter.</p>
                 <fieldset className={styles.countChoices} disabled={busy}>
                   <legend>Number of questions</legend>
                   {[3, 5].map(size => <label key={size}><input type="radio" name="question-count" checked={count === size} onChange={() => setCount(size)} /><span>{size} questions</span></label>)}
                 </fieldset>
-                <div className={styles.summary}><span>Multiple choice</span><span>Untimed practice</span></div>
+                <div className={styles.summary}><span>{formatLabels[format]}</span><span>Untimed practice</span></div>
+                {format !== "multiple_choice" && <p className={styles.hint}>Explain concepts in your own words. AI checks your short answers against your notes and gives feedback after you finish.</p>}
                 <button className={styles.primary} disabled={loading || busy || selected.length === 0 || selected.length > 50} type="submit">{busy ? "Creating quiz…" : "Create quiz"} <WorkspaceIcon name="arrow" /></button>
               </form>
             </section>
             <aside className={styles.aside}>
               <h2>A small step toward feeling ready.</h2>
-              <ol><li><strong>Pick your focus</strong><p>Combine notes across courses or focus on a single class.</p></li><li><strong>Take your time</strong><p>Match definitions to key terms from your selected notes.</p></li><li><strong>Learn from the results</strong><p>Review the source note and explanation for every answer.</p></li></ol>
+              <ol><li><strong>Pick your focus</strong><p>Combine notes across courses or focus on a single class.</p></li><li><strong>Take your time</strong><p>Match definitions or explain key terms from your selected notes.</p></li><li><strong>Learn from the results</strong><p>Review the source note and feedback for every answer.</p></li></ol>
               <Link href="/study-materials">Browse study materials <WorkspaceIcon name="arrow" /></Link>
             </aside>
           </div>}
@@ -156,18 +171,32 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
             {!loading && quizzes.filter(item => !resultsOnly || item.completed_at).length === 0 && <p>Your saved quizzes will appear here.</p>}
             <p className={styles.hint}>Showing results from your 30 most recent quizzes. Completed scores can be reviewed at any time.</p>
             {quizzes.filter(item => !resultsOnly || item.completed_at).map(item => <article key={item.id} className={styles.historyRow}>
-              <div><strong>{item.title}</strong><small>{item.questions.length} questions · {new Date(item.created_at).toLocaleDateString()}{item.completed_at ? ` · ${item.score}/${item.questions.length} correct` : " · Not completed"}</small></div>
+              <div><strong>{item.title}</strong><small>{item.questions.length} questions · {formatLabels[getQuizFormat(item.questions)]} · {new Date(item.created_at).toLocaleDateString()}{item.completed_at ? ` · ${item.score}/${item.questions.length} correct` : " · Not completed"}</small></div>
               <button type="button" className={styles.secondary} disabled={busy} onClick={() => openQuiz(item)}>{item.completed_at ? "Review result" : "Resume quiz"}</button>
             </article>)}
           </section>
         </>
       ) : stage === "quiz" && quiz ? (
-        <section className={styles.card} aria-labelledby="question-heading">
+        <section className={styles.card} aria-labelledby="question-heading" aria-busy={busy}>
           <div className={styles.meta}><span>{quiz.title}</span><span>{answered} of {total} answered</span></div>
           <progress className={styles.progress} value={answered} max={total} aria-label="Questions answered" />
-          <p className={styles.kicker}>Question {index + 1} of {total} · {question.source_name}</p>
+          <p className={styles.kicker}>Question {index + 1} of {total} · {question.type === "short_answer" ? "Short answer" : "Multiple choice"} · {question.source_name}</p>
           <h2 className={styles.prompt} id="question-heading" ref={heading} tabIndex={-1}>{question.prompt}</h2>
-          <fieldset className={styles.options} disabled={busy}>
+          {question.type === "short_answer" ? <div className={styles.shortAnswer}>
+            <label className={styles.label} htmlFor={`short-answer-${index}`}>Your answer</label>
+            <textarea
+              id={`short-answer-${index}`}
+              rows={6}
+              disabled={busy}
+              value={typeof currentAnswer === "string" ? currentAnswer : ""}
+              onChange={event => setAnswers(current => ({ ...current, [index]: event.target.value }))}
+              aria-describedby="short-answer-hint short-answer-count"
+              aria-invalid={answerLength > maxAnswerLength}
+              placeholder="Explain the concept in your own words…"
+            />
+            <p id="short-answer-hint" className={styles.hint}>A few clear sentences are enough. Your answer is graded on meaning, so you do not need to copy the notes exactly.</p>
+            <p id="short-answer-count" className={styles.hint}>{answerLength.toLocaleString()} / {maxAnswerLength.toLocaleString()} characters{answerLength > maxAnswerLength ? " · Shorten your answer to finish the quiz." : ""}</p>
+          </div> : <fieldset className={styles.options} disabled={busy}>
             <legend className={styles.hint}>Choose one answer</legend>
             {question.options.map((option, optionIndex) => (
               <label key={option} className={answers[index] === optionIndex ? styles.selected : ""}>
@@ -175,15 +204,16 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
                 <span className={styles.letter}>{String.fromCharCode(65 + optionIndex)}</span><span>{option}</span>
               </label>
             ))}
-          </fieldset>
+          </fieldset>}
           <nav className={styles.questionNav} aria-label="Quiz questions">
-            {questions.map((_, i) => <button type="button" disabled={busy} key={i} aria-label={`Question ${i + 1}${answers[i] !== undefined ? ", answered" : ", unanswered"}`} aria-current={i === index ? "step" : undefined} className={answers[i] !== undefined ? styles.answered : ""} onClick={() => setIndex(i)}>{i + 1}</button>)}
+            {questions.map((item, i) => <button type="button" disabled={busy} key={i} aria-label={`Question ${i + 1}${isAnswered(item, answers[i]) ? ", answered" : ", unanswered"}`} aria-current={i === index ? "step" : undefined} className={isAnswered(item, answers[i]) ? styles.answered : ""} onClick={() => setIndex(i)}>{i + 1}</button>)}
           </nav>
           <div className={styles.actions}>
             <button className={styles.secondary} type="button" disabled={busy || index === 0} onClick={() => setIndex(index - 1)}>Previous</button>
-            {index < total - 1 ? <button className={styles.primary} disabled={busy} type="button" onClick={() => setIndex(index + 1)}>Next question <WorkspaceIcon name="arrow" /></button> : <button className={styles.primary} disabled={busy || answered !== total} type="button" onClick={() => void finish()}>{busy ? "Saving result…" : "Finish quiz"}</button>}
+            {index < total - 1 ? <button className={styles.primary} disabled={busy} type="button" onClick={() => setIndex(index + 1)}>Next question <WorkspaceIcon name="arrow" /></button> : <button className={styles.primary} disabled={busy || answered !== total} type="button" onClick={() => void finish()}>{busy ? hasShortAnswers ? "Grading answers…" : "Saving result…" : "Finish quiz"}</button>}
           </div>
           {index === total - 1 && answered !== total && <p role="status" className={styles.hint}>Answer all {total} questions to finish. Use the numbered buttons to revisit unanswered questions.</p>}
+          {busy && hasShortAnswers && <p role="status" className={styles.hint}>Checking your answers against your notes. This may take a moment.</p>}
           <button className={styles.secondary} type="button" disabled={busy} onClick={() => { setError(""); setStage("setup"); }}>Back to library</button>
         </section>
       ) : quiz ? (
@@ -194,16 +224,26 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
           {quiz.elapsed_seconds !== null && <p className={styles.hint}>Time taken: {Math.floor(quiz.elapsed_seconds / 60)}m {quiz.elapsed_seconds % 60}s</p>}
           <h3>Review your answers</h3>
           <div className={styles.review}>
-            {questions.map((item, i) => <article key={i}>
-              <span className={styles.kicker}>{answers[i] === item.correct ? "Correct" : "Needs practice"} · Question {i + 1}</span>
-              <h4 className={styles.prompt}>{item.prompt}</h4>
-              <p>Your answer: <strong>{item.options[answers[i]]}</strong></p>
-              {answers[i] !== item.correct && <p>Correct answer: <strong>{item.options[item.correct]}</strong></p>}
-              <p>{item.explanation}</p>
-              <p className={styles.hint}>Source: {item.source_name}</p>
-            </article>)}
+            {questions.map((item, i) => {
+              const answer = answers[i];
+              const grade = quiz.grading?.[i];
+              const correct = isAnswerCorrect(item, answer, grade);
+              return <article key={i}>
+                <span className={styles.kicker}>{correct ? "Correct" : "Needs practice"} · Question {i + 1}</span>
+                <h4 className={styles.prompt}>{item.prompt}</h4>
+                <p className={styles.writtenAnswer}>Your answer: <strong>{item.type === "short_answer" ? answer : typeof answer === "number" ? item.options[answer] : ""}</strong></p>
+                {item.type === "short_answer" ? <>
+                  <p>Expected answer: <strong>{item.expected_answer}</strong></p>
+                  {grade?.feedback && <p className={styles.feedback}><strong>Feedback:</strong> {grade.feedback}</p>}
+                </> : <>
+                  {!correct && <p>Correct answer: <strong>{item.options[item.correct]}</strong></p>}
+                  <p>{item.explanation}</p>
+                </>}
+                <p className={styles.hint}>Source: {item.source_name}</p>
+              </article>;
+            })}
           </div>
-          <div className={styles.actions}><button className={styles.secondary} disabled={busy} type="button" onClick={() => { setError(""); setStage("setup"); }}>Change setup</button><button className={styles.primary} disabled={busy} type="button" onClick={() => void start(quiz.source_file_ids, total)}>{busy ? "Creating quiz…" : "Practice again"} <WorkspaceIcon name="arrow" /></button></div>
+          <div className={styles.actions}><button className={styles.secondary} disabled={busy} type="button" onClick={() => { setError(""); setStage("setup"); }}>Change setup</button><button className={styles.primary} disabled={busy} type="button" onClick={() => void start(quiz.source_file_ids, total, getQuizFormat(questions))}>{busy ? "Creating quiz…" : "Practice again"} <WorkspaceIcon name="arrow" /></button></div>
         </section>
       ) : null}
     </div>

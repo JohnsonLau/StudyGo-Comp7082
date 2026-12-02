@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { MaterialsLogic, type Extraction } from "../utils/materials.ts";
-import { SupabaseMaterials } from "../app/study-materials/materials-supabase.ts";
+import { DuplicateMaterialError, SupabaseMaterials } from "../app/study-materials/materials-supabase.ts";
 
 const validExtraction: Extraction = {
   title: "Cells",
@@ -32,6 +32,10 @@ function mockQuery(result: QueryResult) {
 function useMockClient(options: {
   fromResult?: QueryResult;
   rpcResult?: QueryResult;
+  invoke?: (name: string, options: { body: FormData }) => Promise<{
+    data: unknown;
+    error: { context: Response } | null;
+  }>;
 }) {
   const fromResult = options.fromResult ?? { data: [], error: null };
   const rpcResult = options.rpcResult ?? { data: null, error: null };
@@ -50,13 +54,12 @@ function useMockClient(options: {
     storage: {
       from() {
         return {
-          upload: async () => ({ error: null }),
           remove: async () => ({ error: null }),
         };
       },
     },
     functions: {
-      invoke: async () => ({ data: null, error: null }),
+      invoke: options.invoke ?? (async () => ({ data: null, error: null })),
     },
   })) as unknown as typeof SupabaseMaterials.createClient;
 }
@@ -123,4 +126,36 @@ test("supabaseUpdateFileTags returns saved tags from the mock RPC", async () => 
     await SupabaseMaterials.supabaseUpdateFileTags("file-1", ["midterm", "cells"]),
     ["midterm", "cells"],
   );
+});
+
+test("supabaseSendFile sends the file to the upload function and returns its record", async () => {
+  const file = new File(["notes"], "lecture.pdf", { type: "application/pdf" });
+  const uploaded = { id: "file-1", path: "user-1/file-1/source.pdf" };
+  useMockClient({ invoke: async (name, { body }) => {
+    assert.equal(name, "upload-study-material");
+    assert.equal(body.get("file"), file);
+    return { data: uploaded, error: null };
+  } });
+
+  assert.deepEqual(await SupabaseMaterials.supabaseSendFile(file), uploaded);
+});
+
+test("supabaseSendFile distinguishes duplicates from retryable upload failures", async () => {
+  const file = new File(["notes"], "lecture.pdf");
+  let status = 409;
+  useMockClient({ invoke: async () => ({
+    data: null,
+    error: { context: Response.json({ error: "Upload rejected." }, { status }) },
+  }) });
+
+  await assert.rejects(() => SupabaseMaterials.supabaseSendFile(file), {
+    constructor: DuplicateMaterialError,
+    message: "Upload rejected.",
+  });
+
+  status = 502;
+  await assert.rejects(() => SupabaseMaterials.supabaseSendFile(file), {
+    constructor: Error,
+    message: "Upload rejected.",
+  });
 });

@@ -11,15 +11,15 @@ type QuizInsightRow = {
     source_file_ids: string[];
     questions: unknown;
     answers: unknown;
+    grading: unknown;
     score: number | null;
     created_at: string;
     completed_at: string;
 };
 
-type QuizQuestion = {
-    correct: number;
-    explanation: string;
-};
+type QuizQuestion = { explanation: string } & (
+    { type: "short_answer" } | { type?: "multiple_choice"; correct: number }
+);
 
 type FileCourseRow = {
     id: string;
@@ -32,7 +32,19 @@ function isQuizQuestion(value: unknown): value is QuizQuestion {
     }
 
     const question = value as Record<string, unknown>;
-    return typeof question.correct === "number" && typeof question.explanation === "string";
+    return typeof question.explanation === "string" && (
+        question.type === "short_answer" ||
+        ((question.type === undefined || question.type === "multiple_choice") && Number.isInteger(question.correct))
+    );
+}
+
+function readCorrectness(question: QuizQuestion, answer: unknown, grade: unknown): boolean | null {
+    if (question.type === "short_answer") {
+        if (typeof answer !== "string" || !answer.trim() || typeof grade !== "object" || grade === null) return null;
+        const { is_correct } = grade as Record<string, unknown>;
+        return typeof is_correct === "boolean" ? is_correct : null;
+    }
+    return typeof answer === "number" && Number.isInteger(answer) && answer >= 0 ? answer === question.correct : null;
 }
 
 async function QuizInsights() {
@@ -57,7 +69,7 @@ async function QuizInsights() {
     const [quizResult, todayResult] = await Promise.all([
         supabase
             .from("mock_quizzes")
-            .select("id, title, source_file_ids, questions, answers, score, created_at, completed_at")
+            .select("id, title, source_file_ids, questions, answers, grading, score, created_at, completed_at")
             .eq("user_id", auth.user.id)
             .not("completed_at", "is", null)
             .not("score", "is", null)
@@ -116,6 +128,7 @@ async function QuizInsights() {
 
     const results = quizzes.flatMap((quiz) => {
         const answers: unknown[] = Array.isArray(quiz.answers) ? quiz.answers : [];
+        const grades: unknown[] = Array.isArray(quiz.grading) ? quiz.grading : [];
         const questions = Array.isArray(quiz.questions) && quiz.questions.every(isQuizQuestion)
             ? quiz.questions
             : [];
@@ -126,19 +139,19 @@ async function QuizInsights() {
             quiz.score < 0 ||
             answers.length === 0 ||
             questions.length !== answers.length ||
-            quiz.score > answers.length ||
-            !answers.every((answer): answer is number =>
-                typeof answer === "number" && Number.isInteger(answer) && answer >= 0)
+            quiz.score > answers.length
         ) {
             return [];
         }
 
-        const missedExplanations = questions.flatMap((question, index) =>
-            answers[index] === question.correct ? [] : [question.explanation],
-        );
-        const correctExplanations = questions.flatMap((question, index) =>
-            answers[index] === question.correct ? [question.explanation] : [],
-        );
+        const missedExplanations: string[] = [];
+        const correctExplanations: string[] = [];
+        for (const [index, question] of questions.entries()) {
+            const correct = readCorrectness(question, answers[index], grades[index]);
+            if (correct === null) return [];
+            if (correct) correctExplanations.push(question.explanation);
+            else missedExplanations.push(question.explanation);
+        }
         const courseNames = [...new Set(
             quiz.source_file_ids
                 .map((fileId) => courseNamesByFile.get(fileId))

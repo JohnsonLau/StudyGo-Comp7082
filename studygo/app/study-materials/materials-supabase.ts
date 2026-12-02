@@ -1,14 +1,7 @@
 import { createSupabaseBrowserClient } from "../../utils/supabase/browser";
 import type { Course, Extraction, LibraryRow, Material } from "../../utils/materials";
 
-const mimeTypes: Record<string, string> = {
-  pdf: "application/pdf",
-  doc: "application/msword",
-  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-};
+export class DuplicateMaterialError extends Error {}
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) {
@@ -59,29 +52,23 @@ export class SupabaseMaterials {
     });
   }
 
-  static async supabaseSendFile(file: File, id: string, extension: string): Promise<string> {
+  static async supabaseSendFile(file: File): Promise<{ id: string; path: string }> {
     const supabase = SupabaseMaterials.createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) throw new Error("Please sign in before uploading files.");
-    const path = `${user.id}/${id}/source.${extension}`;
-    const { error: uploadError } = await supabase.storage
-      .from("study-materials")
-      .upload(path, file, { contentType: mimeTypes[extension] });
-    if (uploadError) throw new Error("Could not upload this file. Check your connection and storage setup.");
-    const { error: insertError } = await supabase.from("files").insert({
-      id,
-      user_id: user.id,
-      file_name: file.name,
-      mime_type: mimeTypes[extension],
-      size_bytes: file.size,
-      storage_path: path,
-      kind: "other",
-    });
-    if (insertError) {
-      await supabase.storage.from("study-materials").remove([path]);
-      throw new Error("Could not save the file record. Please check your profile and try again.");
+    const body = new FormData();
+    body.set("file", file);
+    const { data, error } = await supabase.functions.invoke<{ id: string; path: string }>(
+      "upload-study-material", { body },
+    );
+    if (error?.context instanceof Response) {
+      const response = await error.context.json().catch(() => null);
+      const message = typeof response?.error === "string" ? response.error : undefined;
+      if (error.context.status === 409) {
+        throw new DuplicateMaterialError(message ?? "This file is already in your library.");
+      }
+      if (message) throw new Error(message);
     }
-    return path;
+    if (error || !data?.id || !data.path) throw new Error("Could not upload this file. Please try again.");
+    return data;
   }
 
   static async supabaseDeleteFile(id: string, storagePath: string): Promise<string | null> {
@@ -169,4 +156,4 @@ export class SupabaseMaterials {
   }
 }
 
-export { formatSize, mimeTypes };
+export { formatSize };

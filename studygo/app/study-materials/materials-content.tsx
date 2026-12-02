@@ -5,7 +5,7 @@ import { WorkspaceIcon } from "../components/workspace-icon";
 import styles from "./materials.module.css";
 import { tryUnlockAward } from "../../utils/awards";
 import { MaterialsLogic, type Course, type Extraction, type Material } from "../../utils/materials";
-import { formatSize, mimeTypes, SupabaseMaterials } from "./materials-supabase";
+import { DuplicateMaterialError, formatSize, SupabaseMaterials } from "./materials-supabase";
 
 type PendingUpload = {
   id: string;
@@ -17,21 +17,22 @@ type ConfirmDialog = {
   confirmLabel: string;
   onConfirm: () => void;
 };
+const allowedExtensions = new Set(["pdf", "doc", "docx", "jpg", "jpeg", "png"]);
 const maxFileSize = 2 * 1024 * 1024;
 
 function courseLabel(course: Pick<Course, "code" | "name" | "term">) {
   return [course.code, course.name, course.term].filter(Boolean).join(" · ");
 }
 
-function validateFile(file: File): { ok: true; extension: string } | { ok: false; reason: string } {
+function validateFile(file: File): { ok: true } | { ok: false; reason: string } {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (!mimeTypes[extension] || file.size === 0 || file.size > maxFileSize) {
+  if (!allowedExtensions.has(extension) || file.size === 0 || file.size > maxFileSize) {
     return {
       ok: false,
       reason: `${file.name}: use a nonempty PDF, DOCX, DOC, JPEG, or PNG file up to 2 MB.`,
     };
   }
-  return { ok: true, extension };
+  return { ok: true };
 }
 
 export default function MaterialsContent() {
@@ -280,47 +281,39 @@ export default function MaterialsContent() {
     }
   }
 
-  async function addFiles(files: FileList | File[], course: Course | null) {
-    setError("");
-    const rejected: string[] = [];
-    const failed: File[] = [];
-    for (const file of Array.from(files)) {
-      const validation = validateFile(file);
-      if (!validation.ok) {
-        rejected.push(validation.reason);
-        continue;
-      }
-      const id = crypto.randomUUID();
-      setMaterials(current => [{ id, name: file.name, size: formatSize(file.size), courseId: null, course: "Unassigned",
-        tags: [], storagePath: "", added: "Just now", status: "uploading", content: null, error: null, attempts: 0 }, ...current]);
+  async function uploadMaterial(pending: PendingUpload) {
+    const { id: pendingId, file } = pending;
+    const course = courses.find(item => item.id === pending.courseId);
+    let uploaded: { id: string; path: string };
+    setMaterials(current => [{ id: pendingId, name: file.name, size: formatSize(file.size), courseId: null, course: "Unassigned",
+      tags: [], storagePath: "", added: "Just now", status: "uploading", content: null, error: null, attempts: 0 }, ...current]);
+    try {
+      uploaded = await SupabaseMaterials.supabaseSendFile(file);
+    } catch (cause) {
+      setMaterials(current => current.filter(item => item.id !== pendingId));
+      return {
+        retry: !(cause instanceof DuplicateMaterialError),
+        message: `${file.name}: ${cause instanceof Error ? cause.message : "Could not upload this file. Please try again."}`,
+      };
+    }
+
+    let assignedCourse: Course | undefined;
+    let message = "";
+    if (course) {
       try {
-        const path = await SupabaseMaterials.supabaseSendFile(file, id, validation.extension);
-        let assigned = !course;
-        if (course) {
-          try {
-            await SupabaseMaterials.supabaseAssignFileCourse(id, course.id);
-            assigned = true;
-          } catch {
-            assigned = false;
-            rejected.push(`${file.name}: the file uploaded, but the course could not be assigned.`);
-          }
-        }
-        updateMaterial(id, {
-          status: "uploaded",
-          storagePath: path,
-          courseId: assigned && course ? course.id : null,
-          course: assigned && course ? course.name : "Unassigned",
-        });
-        void tryUnlockAward("unlock_file_upload_award");
-        await processMaterial(id);
-      } catch (cause) {
-        setMaterials(current => current.filter(item => item.id !== id));
-        failed.push(file);
-        rejected.push(`${file.name}: ${cause instanceof Error ? cause.message : "Upload failed."}`);
+        await SupabaseMaterials.supabaseAssignFileCourse(uploaded.id, course.id);
+        assignedCourse = course;
+      } catch {
+        message = `${file.name}: the file uploaded, but the course could not be assigned.`;
       }
     }
-    if (rejected.length) setError(rejected.join(" "));
-    return failed;
+    updateMaterial(pendingId, {
+      id: uploaded.id, status: "uploaded", storagePath: uploaded.path,
+      courseId: assignedCourse?.id ?? null, course: assignedCourse?.name ?? "Unassigned",
+    });
+    void tryUnlockAward("unlock_file_upload_award");
+    await processMaterial(uploaded.id);
+    return { retry: false, message };
   }
 
   function stageFiles(files: FileList | File[]) {
@@ -352,23 +345,19 @@ export default function MaterialsContent() {
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setIsDragging(false);
-    if (!isLoading && event.dataTransfer.files.length) stageFiles(event.dataTransfer.files);
+    if (!isLoading && !uploadingId && event.dataTransfer.files.length) stageFiles(event.dataTransfer.files);
   }
 
   async function uploadPendingFile(pendingId: string) {
     const pending = pendingFiles.find(item => item.id === pendingId);
     if (!pending || uploadingId || addingCourseForId || isSavingCourse) return;
-    const course = courses.find(item => item.id === pending.courseId) ?? null;
     setUploadingId(pendingId);
     setPendingFiles(current => current.filter(item => item.id !== pendingId));
+    setError("");
     try {
-      const failed = await addFiles([pending.file], course);
-      if (failed.length) {
-        setPendingFiles(current => [
-          ...current,
-          { id: pendingId, file: pending.file, courseId: pending.courseId },
-        ]);
-      }
+      const result = await uploadMaterial(pending);
+      if (result.retry) setPendingFiles(current => [...current, pending]);
+      setError(result.message);
     } finally {
       setUploadingId(null);
     }
@@ -399,16 +388,17 @@ export default function MaterialsContent() {
         void (async () => {
           setPendingFiles([]);
           setUploadingId("all");
+          setError("");
           const failed: PendingUpload[] = [];
+          const messages: string[] = [];
           try {
             for (const pending of queue) {
-              const course = courses.find(item => item.id === pending.courseId) ?? null;
-              const rejected = await addFiles([pending.file], course);
-              if (rejected.length) {
-                failed.push({ id: pending.id, file: pending.file, courseId: pending.courseId });
-              }
+              const result = await uploadMaterial(pending);
+              if (result.retry) failed.push(pending);
+              if (result.message) messages.push(result.message);
             }
             if (failed.length) setPendingFiles(current => [...current, ...failed]);
+            if (messages.length) setError(messages.join(" "));
           } finally {
             setUploadingId(null);
           }

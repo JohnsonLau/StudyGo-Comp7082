@@ -1,6 +1,6 @@
 import { tryUnlockAward } from "../../utils/awards";
 import { createSupabaseBrowserClient } from "../../utils/supabase/browser";
-import type { SavedQuiz } from "./quiz-data";
+import type { QuizAnswer, QuizFormat, SavedQuiz } from "./quiz-data";
 
 export type Course = { id: string; code: string; name: string };
 export type Note = {
@@ -9,7 +9,7 @@ export type Note = {
   course_id: string | null;
   file_extractions: { status: string; content: { key_terms: { term: string; definition: string }[] } | null } | null;
 };
-export const quizColumns = "id, title, source_file_ids, questions, answers, score, created_at, completed_at, elapsed_seconds";
+export const quizColumns = "id, title, source_file_ids, questions, answers, grading, grading_model, score, created_at, completed_at, elapsed_seconds";
 
 export async function loadQuizLibrary() {
   const db = createSupabaseBrowserClient();
@@ -25,18 +25,35 @@ export async function loadQuizLibrary() {
   return { courses: courses.data ?? [], notes: notes.data ?? [], quizzes: quizzes.data ?? [] };
 }
 
-export async function createQuiz(fileIds: string[], count: number): Promise<SavedQuiz> {
-  const { data, error } = await createSupabaseBrowserClient().rpc("create_mock_quiz", { p_file_ids: fileIds, p_count: count });
+export async function createQuiz(fileIds: string[], count: number, format: QuizFormat): Promise<SavedQuiz> {
+  const { data, error } = await createSupabaseBrowserClient().rpc("create_mock_quiz", { p_file_ids: fileIds, p_count: count, p_format: format });
   if (error) throw new Error(error.message);
   void tryUnlockAward("unlock_quiz_generation_award");
   return data as SavedQuiz;
 }
 
-export async function submitQuiz(quizId: string, answers: number[]): Promise<SavedQuiz> {
-  const { data, error } = await createSupabaseBrowserClient().rpc("submit_mock_quiz", { p_quiz_id: quizId, p_answers: answers });
-  if (error) throw new Error(error.message);
+export async function submitQuiz(quizId: string, answers: QuizAnswer[]): Promise<SavedQuiz> {
+  const db = createSupabaseBrowserClient();
+  let saved: SavedQuiz;
+  if (answers.some(answer => typeof answer === "string")) {
+    const { data, error } = await db.functions.invoke("grade-mock-quiz", { body: { quiz_id: quizId, answers } });
+    if (error) {
+      let message = "Could not grade your answers. Please try again.";
+      if (error.context instanceof Response) {
+        const body = await error.context.json().catch(() => null);
+        if (typeof body?.error === "string") message = body.error;
+      }
+      throw new Error(message);
+    }
+    if (!data?.quiz) throw new Error("No grading result was returned. Please try again.");
+    saved = data.quiz as SavedQuiz;
+  } else {
+    const { data, error } = await db.rpc("submit_mock_quiz", { p_quiz_id: quizId, p_answers: answers });
+    if (error) throw new Error(error.message);
+    saved = data as SavedQuiz;
+  }
   void tryUnlockAward("unlock_quiz_dedication_award");
   void tryUnlockAward("unlock_quiz_perfect_award");
   void tryUnlockAward("unlock_quiz_mastery_award");
-  return data as SavedQuiz;
+  return saved;
 }
