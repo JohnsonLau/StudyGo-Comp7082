@@ -17,8 +17,8 @@ const navigation = [
   { label: "Mock quiz", icon: "quiz" as const, href: "/mock-quiz", id: "quiz" },
   { label: "Quiz results", icon: "results" as const, href: "/quiz-results", id: "results" },
   { label: "Schoolwork insights", icon: "insights" as const, href: "/schoolwork-insights", id: "insights" },
-  { label: "Profile", icon: "profile" as const, href: "/profile", id: "profile" },
-  { label: "Settings", icon: "settings" as const, href: "/settings", id: "settings" },
+ /* { label: "Profile", icon: "profile" as const, href: "/profile", id: "profile" },
+  { label: "Settings", icon: "settings" as const, href: "/settings", id: "settings" }, */
 ];
 
 async function WorkspaceStudent() {
