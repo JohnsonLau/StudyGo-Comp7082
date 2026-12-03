@@ -1,62 +1,26 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { subscribeAwardNotices, tryUnlockAward, type AwardUnlockNotice } from "../../utils/awards";
+import { useEffect, useSyncExternalStore } from "react";
+import { checkEarnedAwards } from "../../utils/awards";
+import { awardNotices } from "../../utils/award-queue";
 import styles from "./award-toast.module.css";
 
 const TOAST_MS = 5200;
 
 export function AwardToastHost() {
-  const [notice, setNotice] = useState<AwardUnlockNotice | null>(null);
-  const queueRef = useRef<AwardUnlockNotice[]>([]);
-  const activeIdRef = useRef<string | null>(null);
-  const showingRef = useRef(false);
-  const hideTimerRef = useRef(0);
-  const advanceRef = useRef<() => void>(() => {});
+  // The queue outlives this component, so notices survive page changes.
+  const notice = useSyncExternalStore(awardNotices.subscribe, awardNotices.getCurrent, () => null);
+  const noticeId = notice?.award_id;
 
   useEffect(() => {
-    function advance() {
-      window.clearTimeout(hideTimerRef.current);
-      const next = queueRef.current.shift() ?? null;
-      if (!next) {
-        showingRef.current = false;
-        activeIdRef.current = null;
-        setNotice(null);
-        return;
-      }
-
-      showingRef.current = true;
-      activeIdRef.current = next.award_id;
-      setNotice(next);
-      hideTimerRef.current = window.setTimeout(() => {
-        advance();
-      }, TOAST_MS);
-    }
-
-    advanceRef.current = advance;
-
-    function enqueue(next: AwardUnlockNotice) {
-      if (
-        activeIdRef.current === next.award_id
-        || queueRef.current.some(item => item.award_id === next.award_id)
-      ) {
-        return;
-      }
-
-      queueRef.current.push(next);
-      if (!showingRef.current) advance();
-    }
-
-    const unsubscribe = subscribeAwardNotices(enqueue);
-    return () => {
-      unsubscribe();
-      window.clearTimeout(hideTimerRef.current);
-    };
-  }, []);
+    if (!noticeId) return;
+    const timer = window.setTimeout(() => awardNotices.dismiss(noticeId), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [noticeId]);
 
   useEffect(() => {
-    void tryUnlockAward("unlock_login_streak_award");
+    void checkEarnedAwards();
   }, []);
 
   if (!notice) return null;
@@ -79,7 +43,7 @@ export function AwardToastHost() {
         type="button"
         className={styles.toastDismiss}
         aria-label="Dismiss award notification"
-        onClick={() => advanceRef.current()}
+        onClick={() => awardNotices.dismiss(notice.award_id)}
       >
         Close
       </button>
