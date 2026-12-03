@@ -9,8 +9,8 @@ reset role;
 
 do $$
 begin
-  if (select count(*) from public.awards) <> 6 then
-    raise exception 'Expected 6 seeded awards, got %', (select count(*) from public.awards);
+  if (select count(*) from public.awards) <> 20 then
+    raise exception 'Expected 20 seeded awards, got %', (select count(*) from public.awards);
   end if;
   if not exists (
     select 1 from public.awards
@@ -29,8 +29,8 @@ declare
   unlocked_files integer := 0;
 begin
   select count(*) into rows_found from public.sync_user_awards();
-  if rows_found <> 6 then
-    raise exception 'sync_user_awards should return 6 catalog rows, got %', rows_found;
+  if rows_found <> 20 then
+    raise exception 'sync_user_awards should return 20 catalog rows, got %', rows_found;
   end if;
 
   select count(*) into unlocked_files
