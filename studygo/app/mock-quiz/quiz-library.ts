@@ -1,4 +1,4 @@
-import { tryUnlockAward } from "../../utils/awards";
+import { checkEarnedAwards } from "../../utils/awards";
 import { createSupabaseBrowserClient } from "../../utils/supabase/browser";
 import type { QuizAnswer, QuizFormat, SavedQuiz } from "./quiz-data";
 
@@ -28,7 +28,7 @@ export async function loadQuizLibrary() {
 export async function createQuiz(fileIds: string[], count: number, format: QuizFormat): Promise<SavedQuiz> {
   const { data, error } = await createSupabaseBrowserClient().rpc("create_mock_quiz", { p_file_ids: fileIds, p_count: count, p_format: format });
   if (error) throw new Error(error.message);
-  void tryUnlockAward("unlock_quiz_generation_award");
+  void checkEarnedAwards();
   return data as SavedQuiz;
 }
 
@@ -52,8 +52,6 @@ export async function submitQuiz(quizId: string, answers: QuizAnswer[]): Promise
     if (error) throw new Error(error.message);
     saved = data as SavedQuiz;
   }
-  void tryUnlockAward("unlock_quiz_dedication_award");
-  void tryUnlockAward("unlock_quiz_perfect_award");
-  void tryUnlockAward("unlock_quiz_mastery_award");
+  void checkEarnedAwards();
   return saved;
 }

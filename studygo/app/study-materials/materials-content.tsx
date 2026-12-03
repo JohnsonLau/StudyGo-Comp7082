@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { WorkspaceIcon } from "../components/workspace-icon";
 import styles from "./materials.module.css";
-import { tryUnlockAward } from "../../utils/awards";
+import { checkEarnedAwards } from "../../utils/awards";
 import { MaterialsLogic, type Course, type Extraction, type Material } from "../../utils/materials";
 import { DuplicateMaterialError, formatSize, SupabaseMaterials } from "./materials-supabase";
 
@@ -311,7 +311,7 @@ export default function MaterialsContent() {
       id: uploaded.id, status: "uploaded", storagePath: uploaded.path,
       courseId: assignedCourse?.id ?? null, course: assignedCourse?.name ?? "Unassigned",
     });
-    void tryUnlockAward("unlock_file_upload_award");
+    void checkEarnedAwards();
     await processMaterial(uploaded.id);
     return { retry: false, message };
   }
