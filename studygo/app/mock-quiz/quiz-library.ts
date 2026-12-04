@@ -1,6 +1,6 @@
 import { checkEarnedAwards } from "../../utils/awards";
 import { createSupabaseBrowserClient } from "../../utils/supabase/browser";
-import type { QuizAnswer, QuizFormat, SavedQuiz } from "./quiz-data";
+import type { QuizAnswer, QuizFormat, SavedQuiz } from "../../utils/mock-quiz";
 
 export type Course = { id: string; code: string; name: string };
 export type Note = {
