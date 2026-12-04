@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { WorkspaceIcon } from "../components/workspace-icon";
-import { getQuizFormat, isAnswerCorrect, isAnswered, maxAnswerLength, type QuizAnswer, type QuizFormat, type SavedQuiz } from "./quiz-data";
+import { MockQuizLogic, maxAnswerLength, type QuizAnswer, type QuizFormat, type SavedQuiz } from "../../utils/mock-quiz";
 import { createQuiz, loadQuizLibrary, submitQuiz, type Course, type Note } from "./quiz-library";
 import styles from "./quiz.module.css";
 
@@ -33,7 +33,7 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
   const pending = useRef(false);
   const questions = quiz?.questions ?? [];
   const total = questions.length;
-  const answered = questions.filter((item, i) => isAnswered(item, answers[i])).length;
+  const answered = questions.filter((item, i) => MockQuizLogic.isAnswered(item, answers[i])).length;
   const hasShortAnswers = questions.some(item => item.type === "short_answer");
   const score = quiz?.score ?? 0;
   const question = questions[index];
@@ -171,7 +171,7 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
             {!loading && quizzes.filter(item => !resultsOnly || item.completed_at).length === 0 && <p>Your saved quizzes will appear here.</p>}
             <p className={styles.hint}>Showing results from your 30 most recent quizzes. Completed scores can be reviewed at any time.</p>
             {quizzes.filter(item => !resultsOnly || item.completed_at).map(item => <article key={item.id} className={styles.historyRow}>
-              <div><strong>{item.title}</strong><small>{item.questions.length} questions · {formatLabels[getQuizFormat(item.questions)]} · {new Date(item.created_at).toLocaleDateString()}{item.completed_at ? ` · ${item.score}/${item.questions.length} correct` : " · Not completed"}</small></div>
+              <div><strong>{item.title}</strong><small>{item.questions.length} questions · {formatLabels[MockQuizLogic.getQuizFormat(item.questions)]} · {new Date(item.created_at).toLocaleDateString()}{item.completed_at ? ` · ${item.score}/${item.questions.length} correct` : " · Not completed"}</small></div>
               <button type="button" className={styles.secondary} disabled={busy} onClick={() => openQuiz(item)}>{item.completed_at ? "Review result" : "Resume quiz"}</button>
             </article>)}
           </section>
@@ -206,7 +206,7 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
             ))}
           </fieldset>}
           <nav className={styles.questionNav} aria-label="Quiz questions">
-            {questions.map((item, i) => <button type="button" disabled={busy} key={i} aria-label={`Question ${i + 1}${isAnswered(item, answers[i]) ? ", answered" : ", unanswered"}`} aria-current={i === index ? "step" : undefined} className={isAnswered(item, answers[i]) ? styles.answered : ""} onClick={() => setIndex(i)}>{i + 1}</button>)}
+            {questions.map((item, i) => <button type="button" disabled={busy} key={i} aria-label={`Question ${i + 1}${MockQuizLogic.isAnswered(item, answers[i]) ? ", answered" : ", unanswered"}`} aria-current={i === index ? "step" : undefined} className={MockQuizLogic.isAnswered(item, answers[i]) ? styles.answered : ""} onClick={() => setIndex(i)}>{i + 1}</button>)}
           </nav>
           <div className={styles.actions}>
             <button className={styles.secondary} type="button" disabled={busy || index === 0} onClick={() => setIndex(index - 1)}>Previous</button>
@@ -227,7 +227,7 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
             {questions.map((item, i) => {
               const answer = answers[i];
               const grade = quiz.grading?.[i];
-              const correct = isAnswerCorrect(item, answer, grade);
+              const correct = MockQuizLogic.isAnswerCorrect(item, answer, grade);
               return <article key={i}>
                 <span className={styles.kicker}>{correct ? "Correct" : "Needs practice"} · Question {i + 1}</span>
                 <h4 className={styles.prompt}>{item.prompt}</h4>
@@ -243,7 +243,7 @@ export default function QuizContent({ resultsOnly = false }: { resultsOnly?: boo
               </article>;
             })}
           </div>
-          <div className={styles.actions}><button className={styles.secondary} disabled={busy} type="button" onClick={() => { setError(""); setStage("setup"); }}>Change setup</button><button className={styles.primary} disabled={busy} type="button" onClick={() => void start(quiz.source_file_ids, total, getQuizFormat(questions))}>{busy ? "Creating quiz…" : "Practice again"} <WorkspaceIcon name="arrow" /></button></div>
+          <div className={styles.actions}><button className={styles.secondary} disabled={busy} type="button" onClick={() => { setError(""); setStage("setup"); }}>Change setup</button><button className={styles.primary} disabled={busy} type="button" onClick={() => void start(quiz.source_file_ids, total, MockQuizLogic.getQuizFormat(questions))}>{busy ? "Creating quiz…" : "Practice again"} <WorkspaceIcon name="arrow" /></button></div>
         </section>
       ) : null}
     </div>
