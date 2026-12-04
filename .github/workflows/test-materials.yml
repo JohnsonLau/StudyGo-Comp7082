@@ -24,3 +24,9 @@ jobs:
 
       - name: Run materials unit tests
         run: npm run test:materials
+
+      - name: Run insights unit tests
+        run: npm run test:insights
+
+      - name: Run awards unit tests
+        run: npm run test:awards
