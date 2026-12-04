@@ -111,9 +111,11 @@ export class InsightsLogic {
       if (correct) correctExplanations.push(question.explanation);
       else missedExplanations.push(question.explanation);
     }
+
+    const sourceFileIds: unknown[] = Array.isArray(quiz.source_file_ids) ? quiz.source_file_ids : [];
     const courseNames = [...new Set(
-      quiz.source_file_ids
-        .map((fileId) => courseNamesByFile.get(fileId))
+      sourceFileIds
+        .map((fileId) => typeof fileId === "string" ? courseNamesByFile.get(fileId) : undefined)
         .filter((name): name is string => Boolean(name)),
     )];
 

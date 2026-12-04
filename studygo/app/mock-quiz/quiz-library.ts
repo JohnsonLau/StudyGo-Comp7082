@@ -9,10 +9,17 @@ export type Note = {
   course_id: string | null;
   file_extractions: { status: string; content: { key_terms: { term: string; definition: string }[] } | null } | null;
 };
+
+/** Overridable in unit tests so the hosted database is never touched. */
+export const quizLibraryDeps = {
+  createClient: createSupabaseBrowserClient,
+  checkEarnedAwards,
+};
+
 export const quizColumns = "id, title, source_file_ids, questions, answers, grading, grading_model, score, created_at, completed_at, elapsed_seconds";
 
 export async function loadQuizLibrary() {
-  const db = createSupabaseBrowserClient();
+  const db = quizLibraryDeps.createClient();
   const { data: auth, error: authError } = await db.auth.getUser();
   if (authError || !auth.user) throw new Error("Sign in to create and view your quizzes.");
   const [courses, notes, quizzes] = await Promise.all([
@@ -26,14 +33,14 @@ export async function loadQuizLibrary() {
 }
 
 export async function createQuiz(fileIds: string[], count: number, format: QuizFormat): Promise<SavedQuiz> {
-  const { data, error } = await createSupabaseBrowserClient().rpc("create_mock_quiz", { p_file_ids: fileIds, p_count: count, p_format: format });
+  const { data, error } = await quizLibraryDeps.createClient().rpc("create_mock_quiz", { p_file_ids: fileIds, p_count: count, p_format: format });
   if (error) throw new Error(error.message);
-  void checkEarnedAwards();
+  void quizLibraryDeps.checkEarnedAwards();
   return data as SavedQuiz;
 }
 
 export async function submitQuiz(quizId: string, answers: QuizAnswer[]): Promise<SavedQuiz> {
-  const db = createSupabaseBrowserClient();
+  const db = quizLibraryDeps.createClient();
   let saved: SavedQuiz;
   if (answers.some(answer => typeof answer === "string")) {
     const { data, error } = await db.functions.invoke("grade-mock-quiz", { body: { quiz_id: quizId, answers } });
@@ -52,6 +59,6 @@ export async function submitQuiz(quizId: string, answers: QuizAnswer[]): Promise
     if (error) throw new Error(error.message);
     saved = data as SavedQuiz;
   }
-  void checkEarnedAwards();
+  void quizLibraryDeps.checkEarnedAwards();
   return saved;
 }

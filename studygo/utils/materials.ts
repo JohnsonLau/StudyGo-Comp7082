@@ -57,7 +57,23 @@ export type MaterialsFilterOptions = {
   tagFilter: string;
 };
 
+export type ValidateFileResult = { ok: true } | { ok: false; reason: string };
+
+export const allowedFileExtensions = new Set(["pdf", "doc", "docx", "jpg", "jpeg", "png"]);
+export const maxFileSize = 2 * 1024 * 1024;
+
 export class MaterialsLogic {
+  static validateFile(file: File): ValidateFileResult {
+    const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!allowedFileExtensions.has(extension) || file.size === 0 || file.size > maxFileSize) {
+      return {
+        ok: false,
+        reason: `${file.name}: use a nonempty PDF, DOCX, DOC, JPEG, or PNG file up to 2 MB.`,
+      };
+    }
+    return { ok: true };
+  }
+
   static normalizeTag(value: string) {
     return value.trim().replace(/\s+/g, " ");
   }
