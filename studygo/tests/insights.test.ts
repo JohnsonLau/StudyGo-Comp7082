@@ -23,6 +23,7 @@ function makeQuiz(overrides: Partial<QuizInsightRow> = {}): QuizInsightRow {
     ],
     // Questions 1 and 2 are right, question 3 is missed.
     answers: [0, 1, 2],
+    grading: null,
     score: 2,
     created_at: "2026-12-01T10:00:00Z",
     completed_at: "2026-12-01T10:05:00Z",
