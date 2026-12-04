@@ -17,22 +17,8 @@ type ConfirmDialog = {
   confirmLabel: string;
   onConfirm: () => void;
 };
-const allowedExtensions = new Set(["pdf", "doc", "docx", "jpg", "jpeg", "png"]);
-const maxFileSize = 2 * 1024 * 1024;
-
 function courseLabel(course: Pick<Course, "code" | "name" | "term">) {
   return [course.code, course.name, course.term].filter(Boolean).join(" · ");
-}
-
-function validateFile(file: File): { ok: true } | { ok: false; reason: string } {
-  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (!allowedExtensions.has(extension) || file.size === 0 || file.size > maxFileSize) {
-    return {
-      ok: false,
-      reason: `${file.name}: use a nonempty PDF, DOCX, DOC, JPEG, or PNG file up to 2 MB.`,
-    };
-  }
-  return { ok: true };
 }
 
 export default function MaterialsContent() {
@@ -320,7 +306,7 @@ export default function MaterialsContent() {
     const accepted: PendingUpload[] = [];
     const rejected: string[] = [];
     for (const file of Array.from(files)) {
-      const validation = validateFile(file);
+      const validation = MaterialsLogic.validateFile(file);
       if (!validation.ok) {
         rejected.push(validation.reason);
         continue;

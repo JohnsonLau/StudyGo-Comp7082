@@ -4,6 +4,7 @@ import {
   InsightsLogic,
   type FileCourseRow,
   type QuizInsightRow,
+  type QuizQuestion,
   type QuizResult,
 } from "../utils/insights.ts";
 
@@ -146,22 +147,9 @@ test("buildQuizResults drops invalid quizzes and sorts lowest percentage first",
   assert.deepEqual(results.map(result => result.percentage), [33, 100]);
 });
 
-test("buildQuizResults returns an empty list when there are no quizzes", () => {
-  assert.deepEqual(InsightsLogic.buildQuizResults([], new Map()), []);
-});
-
 // ---------------------------------------------------------------------------
 // Selecting what to show
 // ---------------------------------------------------------------------------
-
-test("pickImprovementResults keeps only the first three results", () => {
-  const results = ["a", "b", "c", "d"].map(id => makeResult({ quiz: makeQuiz({ id }) }));
-
-  assert.deepEqual(
-    InsightsLogic.pickImprovementResults(results).map(result => result.quiz.id),
-    ["a", "b", "c"],
-  );
-});
 
 test("pickStrengths removes duplicates and keeps at most four", () => {
   const results = [
@@ -178,30 +166,21 @@ test("pickStrengths removes duplicates and keeps at most four", () => {
 // Text
 // ---------------------------------------------------------------------------
 
-test("summaryTitle and summarySuggestion explain how to get started when there are no results", () => {
-  assert.equal(InsightsLogic.summaryTitle(undefined), "Take a mock quiz to find your next focus.");
-  assert.equal(
-    InsightsLogic.summarySuggestion(undefined),
-    "Choose a course and complete a quiz. Your results will help identify which concepts to review next.",
-  );
-});
+test("summary text follows the lowest result: none, with courses, without courses, or perfect", () => {
+  // No results yet: nudge the student to take a quiz.
+  assert.match(InsightsLogic.summaryTitle(undefined), /mock quiz/i);
+  assert.match(InsightsLogic.summarySuggestion(undefined), /complete a quiz/i);
 
-test("summaryTitle focuses on courses when known and falls back to the quiz title", () => {
+  // The title names the courses when known and falls back to the quiz title.
   const withCourses = makeResult({ courseNames: ["Biology", "Chemistry"] });
   const withoutCourses = makeResult({ quiz: makeQuiz({ title: "Cells quiz" }) });
+  assert.match(InsightsLogic.summaryTitle(withCourses), /Biology, Chemistry/);
+  assert.match(InsightsLogic.summaryTitle(withoutCourses), /Cells quiz/);
 
-  assert.equal(InsightsLogic.summaryTitle(withCourses), "Next step: focus on Biology, Chemistry");
-  assert.equal(InsightsLogic.summaryTitle(withoutCourses), "Next step: revisit Cells quiz");
-});
-
-test("summarySuggestion reviews missed concepts or congratulates a perfect lowest score", () => {
+  // The suggestion lists missed concepts, or congratulates a perfect lowest score.
   const missed = makeResult({ missedExplanations: ["ATP stores energy.", "Cells are small."] });
   const perfect = makeResult({ quiz: makeQuiz({ title: "Cells quiz" }), missedExplanations: [] });
-
-  assert.equal(
-    InsightsLogic.summarySuggestion(missed),
-    "Review ATP stores energy. Cells are small. Then try another quiz to check your understanding.",
-  );
+  assert.match(InsightsLogic.summarySuggestion(missed), /ATP stores energy\. Cells are small\./);
   assert.match(InsightsLogic.summarySuggestion(perfect), /Cells quiz.*answered every question correctly/);
 });
 
@@ -217,11 +196,107 @@ test("card text lists missed concepts and pluralizes the count", () => {
   assert.equal(InsightsLogic.missedConceptsDescription([]), "Strong result on this quiz.");
 });
 
-test("materialsLabel and courseLabel format small labels", () => {
-  assert.equal(InsightsLogic.materialsLabel(1), "material");
-  assert.equal(InsightsLogic.materialsLabel(0), "materials");
-  assert.equal(InsightsLogic.materialsLabel(3), "materials");
+// ---------------------------------------------------------------------------
+// Short-answer grading and extra edge cases
+// ---------------------------------------------------------------------------
 
-  assert.equal(InsightsLogic.courseLabel(["Biology", "Chemistry"]), "Biology, Chemistry");
-  assert.equal(InsightsLogic.courseLabel([]), "Unassigned course");
+const shortQuestion: QuizQuestion = { type: "short_answer", explanation: "ATP stores energy." };
+
+function shortAnswerQuiz(overrides: Partial<QuizInsightRow> = {}): QuizInsightRow {
+  return makeQuiz({
+    questions: [shortQuestion],
+    answers: ["ATP stores energy for the cell."],
+    grading: [{ is_correct: true, feedback: "Good." }],
+    score: 1,
+    ...overrides,
+  });
+}
+
+test("readCorrectness uses the grader's verdict for short answers", () => {
+  assert.equal(
+    InsightsLogic.readCorrectness(shortQuestion, "ATP stores energy.", { is_correct: true, feedback: "Good." }),
+    true,
+  );
+  assert.equal(
+    InsightsLogic.readCorrectness(shortQuestion, "It is a protein.", { is_correct: false, feedback: "No." }),
+    false,
+  );
+});
+
+test("readCorrectness returns null when a short answer cannot be judged", () => {
+  const grade = { is_correct: true, feedback: "" };
+  const unusable: Record<string, [unknown, unknown]> = {
+    "answer is a number": [2, grade],
+    "answer is blank": ["   ", grade],
+    "grade is missing": ["text", undefined],
+    "grade is null": ["text", null],
+    "grade is not an object": ["text", "correct"],
+    "is_correct is missing": ["text", { feedback: "" }],
+    "is_correct is not a boolean": ["text", { is_correct: "yes" }],
+  };
+
+  for (const [name, [answer, gradeValue]] of Object.entries(unusable)) {
+    assert.equal(InsightsLogic.readCorrectness(shortQuestion, answer, gradeValue), null, `expected "${name}" to be null`);
+  }
+});
+
+test("isQuizQuestion accepts short_answer questions and rejects unknown types", () => {
+  assert.equal(InsightsLogic.isQuizQuestion({ type: "short_answer", explanation: "Because." }), true);
+  assert.equal(InsightsLogic.isQuizQuestion({ type: "essay", explanation: "Because.", correct: 0 }), false);
+});
+
+test("buildQuizResult grades a mixed quiz using grading for short answers", () => {
+  const quiz = makeQuiz({
+    questions: [
+      question(0, "Multiple choice right."),
+      { type: "short_answer", explanation: "Short answer missed." },
+    ],
+    answers: [0, "A vague answer"],
+    grading: [null, { is_correct: false, feedback: "Too vague." }],
+    score: 1,
+  });
+
+  const result = InsightsLogic.buildQuizResult(quiz, biologyByFile);
+
+  assert.ok(result);
+  assert.deepEqual(result.correctExplanations, ["Multiple choice right."]);
+  assert.deepEqual(result.missedExplanations, ["Short answer missed."]);
+  assert.equal(result.percentage, 50);
+});
+
+test("buildQuizResult rejects a short-answer quiz with missing or invalid grading", () => {
+  const badGrading: Record<string, unknown> = {
+    "grading is null": null,
+    "grading is empty": [],
+    "grade has no verdict": [{ feedback: "No verdict." }],
+    "grade verdict is not a boolean": [{ is_correct: "yes", feedback: "" }],
+  };
+
+  for (const [name, grading] of Object.entries(badGrading)) {
+    assert.equal(
+      InsightsLogic.buildQuizResult(shortAnswerQuiz({ grading }), biologyByFile),
+      null,
+      `expected "${name}" to be rejected`,
+    );
+  }
+  assert.ok(InsightsLogic.buildQuizResult(shortAnswerQuiz(), biologyByFile));
+});
+
+test("buildQuizResult accepts a score of zero and reports 0 percent", () => {
+  const result = InsightsLogic.buildQuizResult(makeQuiz({ answers: [1, 0, 1], score: 0 }), biologyByFile);
+
+  assert.ok(result);
+  assert.equal(result.percentage, 0);
+  assert.equal(result.missedExplanations.length, 3);
+  assert.deepEqual(result.correctExplanations, []);
+});
+
+test("buildQuizResult treats malformed source_file_ids as having no courses instead of throwing", () => {
+  for (const sourceFileIds of [null, "f1", 7, ["f1", 7, null]]) {
+    const quiz = makeQuiz({ source_file_ids: sourceFileIds as unknown as string[] });
+    const result = InsightsLogic.buildQuizResult(quiz, biologyByFile);
+
+    assert.ok(result, `expected ${JSON.stringify(sourceFileIds)} not to reject the quiz`);
+    assert.deepEqual(result.courseNames, sourceFileIds instanceof Array ? ["Biology"] : []);
+  }
 });

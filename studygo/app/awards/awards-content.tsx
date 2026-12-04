@@ -2,26 +2,8 @@
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
-import { createSupabaseBrowserClient } from "../../utils/supabase/browser";
+import { loadAwards, type AwardRow } from "../../utils/awards";
 import styles from "./awards.module.css";
-
-type AwardRow = {
-  award_id: string;
-  title: string;
-  description: string;
-  unit: string;
-  target: number;
-  sort_order: number;
-  current_progress: number;
-  unlocked_at: string | null;
-};
-
-async function loadAwards(): Promise<AwardRow[]> {
-  const supabase = createSupabaseBrowserClient();
-  const { data, error } = await supabase.rpc("sync_user_awards");
-  if (error) throw new Error(error.message || "Could not load your awards.");
-  return (data ?? []) as AwardRow[];
-}
 
 export default function AwardsContent() {
   const [awards, setAwards] = useState<AwardRow[] | null>(null);

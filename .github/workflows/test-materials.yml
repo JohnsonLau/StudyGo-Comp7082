@@ -30,3 +30,9 @@ jobs:
 
       - name: Run awards unit tests
         run: npm run test:awards
+
+      - name: Run mock quiz unit tests
+        run: npm run test:quiz
+
+      - name: Run feature tests
+        run: npm run test:feature
