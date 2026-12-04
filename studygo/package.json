@@ -11,6 +11,7 @@
     "test:materials": "node --import ./tests/register-ts-ext.mjs --experimental-strip-types --test tests/materials.test.ts",
     "test:insights": "node --import ./tests/register-ts-ext.mjs --experimental-strip-types --test tests/insights.test.ts",
     "test:awards": "node --import ./tests/register-ts-ext.mjs --experimental-strip-types --test tests/award-queue.test.ts tests/awards.test.ts",
+    "test:feature": "node --import ./tests/register-ts-ext.mjs --experimental-strip-types --test tests/feature-quiz.test.ts tests/feature-materials.test.ts tests/feature-awards.test.ts tests/feature-insights.test.ts",
     "test:quiz": "node --import ./tests/register-ts-ext.mjs --experimental-strip-types --test tests/mock-quiz.test.ts tests/quiz-library.test.ts"
   },
   "dependencies": {

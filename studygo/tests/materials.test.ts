@@ -120,14 +120,6 @@ test("validateExtraction requires title, summary, and complete sections", () => 
   );
 });
 
-test("supabaseUpdateFileTags returns saved tags from the mock RPC", async () => {
-  useMockClient({ rpcResult: { data: ["midterm", "cells"], error: null } });
-  assert.deepEqual(
-    await SupabaseMaterials.supabaseUpdateFileTags("file-1", ["midterm", "cells"]),
-    ["midterm", "cells"],
-  );
-});
-
 test("supabaseSendFile sends the file to the upload function and returns its record", async () => {
   const file = new File(["notes"], "lecture.pdf", { type: "application/pdf" });
   const uploaded = { id: "file-1", path: "user-1/file-1/source.pdf" };
@@ -462,11 +454,6 @@ test("supabaseSendFile rejects a success response that is missing the file id or
 });
 
 // SupabaseMaterials: delete
-
-test("supabaseDeleteFile returns null when the row and storage file are removed", async () => {
-  useMockClient({ fromResult: { data: { id: "file-1" }, error: null } });
-  assert.equal(await SupabaseMaterials.supabaseDeleteFile("file-1", "user-1/file-1/source.pdf"), null);
-});
 
 test("supabaseDeleteFile throws when the database delete fails", async () => {
   useMockClient({ fromResult: { data: null, error: { message: "permission denied" } } });

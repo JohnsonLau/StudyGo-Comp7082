@@ -33,3 +33,6 @@ jobs:
 
       - name: Run mock quiz unit tests
         run: npm run test:quiz
+
+      - name: Run feature tests
+        run: npm run test:feature
